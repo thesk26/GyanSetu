@@ -1,0 +1,987 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  STUDENT
+  COLLEGE_ADMIN
+  SUPER_ADMIN
+}
+
+enum MaterialCategory {
+  NOTES
+  PDF
+  PYQ
+  PRACTICAL
+  REFERENCE
+}
+
+enum MaterialStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum StorageProvider {
+  LOCAL
+  FIREBASE_STORAGE
+  S3_COMPATIBLE
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AcademicEventType {
+  EXAM
+  WORKSHOP
+  SEMINAR
+  WEBINAR
+  HOLIDAY
+  OTHER
+}
+
+enum NotificationType {
+  ANNOUNCEMENT
+  ACADEMIC_EVENT
+  MATERIAL
+  SYSTEM
+  GENERAL
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  ACCEPTED
+  FAILED
+  INVALID_TOKEN
+}
+
+enum OverrideStatus {
+  ADDED
+  HIDDEN
+  REPLACED
+  MODIFIED
+  EXCLUDED
+}
+
+enum AcademicContentStatus {
+  DRAFT
+  UNDER_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PasswordResetStatus {
+  ACTIVE
+  USED
+  EXPIRED
+}
+
+enum PaymentGateway {
+  RAZORPAY
+  OTHER
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  PENDING
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  CANCELLED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  PROCESSED
+  FAILED
+  CANCELLED
+}
+
+enum TimetableClassType {
+  LECTURE
+  PRACTICAL
+  TUTORIAL
+  OTHER
+}
+
+enum TimetableStatus {
+  SCHEDULED
+  CANCELLED
+  RESCHEDULED
+}
+
+// ==========================================
+// 1. COLLEGE MANAGEMENT
+// ==========================================
+
+model University {
+  id       String  @id @default(cuid())
+  name     String
+  code     String  @unique
+  isActive Boolean @default(true)
+
+  colleges         College[]
+  academicPatterns AcademicPattern[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model College {
+  id           String  @id @default(cuid())
+  name         String
+  code         String  @unique
+  universityId String?
+  email        String?
+  phone        String?
+  address      String?
+  city         String?
+  state        String?
+  country      String  @default("India")
+  isActive     Boolean @default(true)
+
+  university University? @relation(fields: [universityId], references: [id], onDelete: SetNull)
+
+  students            StudentProfile[]
+  admins              User[]                   @relation("CollegeAdmins")
+  branches            CollegeBranch[]
+  announcements       Announcement[]
+  events              AcademicEvent[]
+  materials           Material[]
+  academicAssignments CollegeAcademicPattern[]
+  subjectOverrides    CollegeSubjectOverride[]
+  unitOverrides       CollegeUnitOverride[]
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]
+  premiumPackages     PremiumPackage[]
+  paymentOrders       PaymentOrder[]
+  payments            Payment[]
+  premiumEntitlements PremiumEntitlement[]
+  timetableEntries    TimetableEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([universityId])
+}
+
+// ==========================================
+// 2. USER AND AUTHENTICATION MANAGEMENT
+// ==========================================
+
+model User {
+  id                    String   @id @default(cuid())
+  fullName              String
+  email                 String?  @unique
+  mobile                String?  @unique
+  passwordHash          String?
+  firebaseUid           String?  @unique
+  firebaseEmailVerified Boolean  @default(false)
+  role                  UserRole @default(STUDENT)
+  isActive              Boolean  @default(true)
+
+  studentProfile StudentProfile?
+
+  // College administrator assignment
+  managedCollegeId String?
+  managedCollege   College? @relation("CollegeAdmins", fields: [managedCollegeId], references: [id], onDelete: SetNull)
+
+  uploadedMaterials Material[]
+
+  createdAnnouncements Announcement[]
+  createdEvents        AcademicEvent[]
+  sentNotifications    Notification[]
+  notificationRecords  NotificationRecipient[]
+  refreshTokens        RefreshToken[]
+  passwordResetTokens  PasswordResetToken[]
+  auditLogs            AuditLog[]
+  deviceRegistrations  DeviceRegistration[]
+  paymentOrders        PaymentOrder[]
+  payments             Payment[]
+  premiumEntitlements  PremiumEntitlement[]
+  facultyTimetable     TimetableEntry[] @relation("TimetableFaculty")
+  timetableReminders   TimetableReminder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 3. STUDENT PROFILE
+// ==========================================
+
+model StudentProfile {
+  id            String  @id @default(cuid())
+  userId        String  @unique
+  collegeId     String
+  rollNumber    String?
+  admissionYear Int?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  college College @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+
+  enrollments AcademicEnrollment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collegeId, rollNumber])
+  @@index([collegeId])
+}
+
+// ==========================================
+// 4. ENGINEERING BRANCHES
+// ==========================================
+
+model Branch {
+  id   String @id @default(cuid())
+  name String
+  code String @unique
+
+  collegeBranches  CollegeBranch[]
+  subjectOfferings SubjectOffering[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 5. COLLEGE AND BRANCH MAPPING
+// ==========================================
+
+model CollegeBranch {
+  id        String  @id @default(cuid())
+  collegeId String
+  branchId  String
+  isActive  Boolean @default(true)
+
+  college College @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  divisions   Division[]
+  enrollments AcademicEnrollment[]
+  timetableEntries TimetableEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collegeId, branchId])
+  @@index([branchId])
+}
+
+// ==========================================
+// 6. ACADEMIC PATTERN
+// ==========================================
+
+model AcademicPattern {
+  id           String  @id @default(cuid())
+  name         String
+  patternCode  String
+  universityId String?
+  isActive     Boolean @default(true)
+
+  university         University?              @relation(fields: [universityId], references: [id], onDelete: SetNull)
+  semesters          Semester[]
+  collegeAssignments CollegeAcademicPattern[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([universityId, patternCode])
+}
+
+model CollegeAcademicPattern {
+  id                String  @id @default(cuid())
+  collegeId         String
+  academicPatternId String
+  academicYear      String
+  isActive          Boolean @default(true)
+
+  college         College         @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  academicPattern AcademicPattern @relation(fields: [academicPatternId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collegeId, academicYear])
+  @@index([academicPatternId])
+}
+
+// ==========================================
+// 7. SEMESTER
+// ==========================================
+
+model Semester {
+  id                String @id @default(cuid())
+  name              String
+  semesterNumber    Int
+  academicPatternId String
+
+  academicPattern AcademicPattern @relation(fields: [academicPatternId], references: [id], onDelete: Restrict)
+
+  subjectOfferings SubjectOffering[]
+  enrollments      AcademicEnrollment[]
+  timetableEntries TimetableEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([academicPatternId, semesterNumber])
+}
+
+// ==========================================
+// 8. DIVISION MANAGEMENT
+// ==========================================
+
+model Division {
+  id              String @id @default(cuid())
+  name            String
+  academicYear    String
+  collegeBranchId String
+
+  collegeBranch CollegeBranch @relation(fields: [collegeBranchId], references: [id], onDelete: Cascade)
+
+  enrollments AcademicEnrollment[]
+  timetableEntries TimetableEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collegeBranchId, academicYear, name])
+  @@index([collegeBranchId])
+}
+
+// ==========================================
+// 9. STUDENT ACADEMIC ENROLLMENT
+// ==========================================
+
+model AcademicEnrollment {
+  id               String  @id @default(cuid())
+  studentProfileId String
+  collegeBranchId  String
+  semesterId       String
+  divisionId       String?
+  academicYear     String
+
+  studentProfile StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+
+  collegeBranch CollegeBranch @relation(fields: [collegeBranchId], references: [id], onDelete: Restrict)
+
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+
+  division Division? @relation(fields: [divisionId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentProfileId, academicYear, semesterId])
+  @@index([collegeBranchId, semesterId])
+  @@index([divisionId])
+}
+
+// ==========================================
+// 10. SUBJECT MANAGEMENT
+// ==========================================
+
+model Subject {
+  id          String                @id @default(cuid())
+  code        String?               @unique
+  title       String
+  description String?
+  isActive    Boolean               @default(true)
+  status      AcademicContentStatus @default(DRAFT)
+  publishedAt DateTime?
+
+  offerings SubjectOffering[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 11. SUBJECT OFFERING AND MAPPING
+// ==========================================
+
+model SubjectOffering {
+  id         String @id @default(cuid())
+  subjectId  String
+  branchId   String
+  semesterId String
+
+  divisionGroup    String  @default("ALL")
+  alternativeGroup String?
+
+  isActive    Boolean               @default(true)
+  status      AcademicContentStatus @default(DRAFT)
+  publishedAt DateTime?
+
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+
+  units                  Unit[]
+  materials              Material[]
+  alternativeMemberships SubjectAlternativeMember[]
+  collegeOverrides       CollegeSubjectOverride[]   @relation("SharedSubjectOffering")
+  replacementOverrides   CollegeSubjectOverride[]   @relation("ReplacementSubjectOffering")
+  premiumPackages        PremiumPackage[]
+  timetableEntries       TimetableEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([subjectId, branchId, semesterId, divisionGroup])
+  @@index([branchId, semesterId])
+  @@index([alternativeGroup])
+}
+
+// ==========================================
+// 12. SUBJECT UNITS
+// ==========================================
+
+model Unit {
+  id                String  @id @default(cuid())
+  subjectOfferingId String
+  unitNumber        Int
+  title             String?
+  description       String?
+
+  subjectOffering SubjectOffering @relation(fields: [subjectOfferingId], references: [id], onDelete: Cascade)
+
+  materials        Material[]
+  collegeOverrides CollegeUnitOverride[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([subjectOfferingId, unitNumber])
+}
+
+// ==========================================
+// 13. STUDY MATERIAL MANAGEMENT
+// ==========================================
+
+model Material {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  isPremium   Boolean @default(false)
+
+  category MaterialCategory
+  status   MaterialStatus   @default(DRAFT)
+
+  subjectOfferingId String
+  unitId            String?
+  uploadedById      String
+  collegeId         String?
+
+  subjectOffering SubjectOffering @relation(fields: [subjectOfferingId], references: [id], onDelete: Restrict)
+
+  unit Unit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  college College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+
+  files MaterialFile[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  @@index([subjectOfferingId, category, status])
+  @@index([unitId])
+  @@index([uploadedById])
+  @@index([collegeId])
+}
+
+// ==========================================
+// 14. MATERIAL FILE STORAGE
+// ==========================================
+
+model MaterialFile {
+  id         String @id @default(cuid())
+  materialId String
+
+  originalName    String
+  storageKey      String
+  storageProvider StorageProvider
+  bucket          String?
+  objectPath      String?
+  uploadedById    String?
+
+  mimeType  String
+  sizeBytes BigInt
+  checksum  String?
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([materialId])
+  @@index([storageProvider])
+}
+
+// ==========================================
+// 15. ANNOUNCEMENTS
+// ==========================================
+
+model Announcement {
+  id          String @id @default(cuid())
+  title       String
+  description String
+
+  status AnnouncementStatus @default(DRAFT)
+
+  // Null collegeId means platform-wide announcement
+  collegeId   String?
+  createdById String
+
+  college College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  publishedAt DateTime?
+  expiresAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([collegeId, status])
+  @@index([publishedAt])
+}
+
+// ==========================================
+// 16. ACADEMIC EVENTS
+// ==========================================
+
+model AcademicEvent {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+
+  eventType AcademicEventType @default(OTHER)
+
+  collegeId   String?
+  createdById String
+
+  startDate DateTime
+  endDate   DateTime?
+  venue     String?
+
+  college College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  isPublished Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([collegeId, startDate])
+}
+
+// ==========================================
+// 17. NOTIFICATIONS
+// ==========================================
+
+model Notification {
+  id      String @id @default(cuid())
+  title   String
+  message String
+
+  type NotificationType @default(GENERAL)
+
+  sentById String?
+
+  sentBy User? @relation(fields: [sentById], references: [id], onDelete: SetNull)
+
+  recipients NotificationRecipient[]
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ==========================================
+// 18. NOTIFICATION RECIPIENTS
+// ==========================================
+
+model NotificationRecipient {
+  id             String @id @default(cuid())
+  notificationId String
+  userId         String
+
+  isRead         Boolean                    @default(false)
+  readAt         DateTime?
+  deliveryStatus NotificationDeliveryStatus @default(PENDING)
+  deliveryError  String?
+  acceptedAt     DateTime?
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([notificationId, userId])
+  @@index([userId, isRead])
+  @@index([deliveryStatus])
+}
+
+model DeviceRegistration {
+  id         String         @id @default(cuid())
+  userId     String
+  token      String         @unique
+  platform   DevicePlatform
+  isActive   Boolean        @default(true)
+  lastSeenAt DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isActive])
+}
+
+// ==========================================
+// 19. SUBJECT ALTERNATIVES AND COLLEGE OVERRIDES
+// ==========================================
+
+model SubjectAlternativeGroup {
+  id       String  @id @default(cuid())
+  code     String  @unique
+  name     String
+  isActive Boolean @default(true)
+
+  members SubjectAlternativeMember[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SubjectAlternativeMember {
+  id                String  @id @default(cuid())
+  groupId           String
+  subjectOfferingId String
+  isRequired        Boolean @default(false)
+
+  group           SubjectAlternativeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  subjectOffering SubjectOffering         @relation(fields: [subjectOfferingId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, subjectOfferingId])
+  @@index([subjectOfferingId])
+}
+
+model CollegeSubjectOverride {
+  id                    String         @id @default(cuid())
+  collegeId             String
+  sharedOfferingId      String
+  replacementOfferingId String?
+  status                OverrideStatus
+  divisionGroup         String?
+  reason                String?
+
+  college             College          @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  sharedOffering      SubjectOffering  @relation("SharedSubjectOffering", fields: [sharedOfferingId], references: [id], onDelete: Cascade)
+  replacementOffering SubjectOffering? @relation("ReplacementSubjectOffering", fields: [replacementOfferingId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collegeId, sharedOfferingId, divisionGroup])
+  @@index([replacementOfferingId])
+}
+
+model CollegeUnitOverride {
+  id          String         @id @default(cuid())
+  collegeId   String
+  unitId      String
+  status      OverrideStatus
+  title       String?
+  description String?
+
+  college College @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  unit    Unit    @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([collegeId, unitId])
+}
+
+// ==========================================
+// 20. SECURITY AND AUDIT
+// ==========================================
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  collegeId String?
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college College? @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+model PasswordResetToken {
+  id        String              @id @default(cuid())
+  userId    String
+  tokenHash String              @unique
+  expiresAt DateTime
+  status    PasswordResetStatus @default(ACTIVE)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+
+  @@index([userId, status])
+}
+
+model AuditLog {
+  id         String  @id @default(cuid())
+  actorId    String?
+  collegeId  String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+
+  actor   User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  college College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([collegeId, createdAt])
+}
+
+// ==========================================
+// 21. PAYMENTS AND PREMIUM ENTITLEMENTS
+// ==========================================
+
+model PremiumPackage {
+  id               String  @id @default(cuid())
+  name             String
+  description      String?
+  collegeId        String?
+  subjectOfferingId String?
+  amountPaise      Int
+  currency         String  @default("INR")
+  durationDays     Int     @default(365)
+  isActive         Boolean @default(true)
+
+  college         College?         @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  subjectOffering SubjectOffering? @relation(fields: [subjectOfferingId], references: [id], onDelete: SetNull)
+  orders          PaymentOrder[]
+  entitlements    PremiumEntitlement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([collegeId, isActive])
+  @@index([subjectOfferingId, isActive])
+}
+
+model PaymentOrder {
+  id              String         @id @default(cuid())
+  userId          String
+  collegeId       String
+  packageId       String
+  gateway         PaymentGateway @default(RAZORPAY)
+  gatewayOrderId  String         @unique
+  gatewayReceipt  String?
+  amountPaise     Int
+  currency        String         @default("INR")
+  status          PaymentStatus  @default(CREATED)
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college College        @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+  package PremiumPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  payment Payment?
+  refunds Refund[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([collegeId, status])
+  @@index([gatewayOrderId])
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  userId          String
+  collegeId       String
+  packageId       String
+  gateway         PaymentGateway @default(RAZORPAY)
+  gatewayPaymentId String       @unique
+  gatewaySignature String?
+  amountPaise     Int
+  currency        String        @default("INR")
+  status          PaymentStatus @default(PENDING)
+  paidAt          DateTime?
+  rawReference    Json?
+
+  order   PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college College      @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+
+  entitlement PremiumEntitlement?
+  refund      Refund?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([collegeId, status])
+}
+
+model PremiumEntitlement {
+  id        String   @id @default(cuid())
+  userId    String
+  collegeId String
+  packageId String
+  paymentId String   @unique
+  startsAt  DateTime @default(now())
+  expiresAt DateTime
+  isActive  Boolean  @default(true)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college College @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  package PremiumPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isActive, expiresAt])
+  @@index([collegeId, isActive])
+}
+
+model PaymentWebhookEvent {
+  id          String  @id @default(cuid())
+  gateway     PaymentGateway @default(RAZORPAY)
+  eventId     String  @unique
+  eventType   String
+  payload     Json
+  processedAt DateTime?
+  error       String?
+
+  createdAt DateTime @default(now())
+}
+
+model Refund {
+  id               String       @id @default(cuid())
+  orderId          String
+  paymentId        String       @unique
+  gatewayRefundId  String?      @unique
+  amountPaise      Int
+  status           RefundStatus @default(REQUESTED)
+  requestedById    String?
+  reason           String?
+  processedAt      DateTime?
+
+  order   PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  payment Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orderId, status])
+}
+
+// ==========================================
+// 22. TIMETABLE AND REMINDERS
+// ==========================================
+
+model TimetableEntry {
+  id              String             @id @default(cuid())
+  collegeId       String
+  collegeBranchId String
+  semesterId      String
+  divisionId      String?
+  subjectOfferingId String
+  facultyUserId   String?
+  facultyName     String?
+  room            String?
+  practicalBatch  String?
+  classType       TimetableClassType @default(LECTURE)
+  status          TimetableStatus    @default(SCHEDULED)
+  date            DateTime
+  startTime       String
+  endTime         String
+  rescheduledFrom DateTime?
+  notes           String?
+
+  college         College         @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  collegeBranch   CollegeBranch   @relation(fields: [collegeBranchId], references: [id], onDelete: Cascade)
+  semester        Semester        @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  division        Division?       @relation(fields: [divisionId], references: [id], onDelete: SetNull)
+  subjectOffering SubjectOffering @relation(fields: [subjectOfferingId], references: [id], onDelete: Restrict)
+  facultyUser     User?           @relation("TimetableFaculty", fields: [facultyUserId], references: [id], onDelete: SetNull)
+  reminders       TimetableReminder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([collegeId, date, status])
+  @@index([collegeBranchId, semesterId, date])
+  @@index([facultyUserId, date])
+  @@index([divisionId, date])
+}
+
+model TimetableReminder {
+  id          String  @id @default(cuid())
+  timetableId String
+  userId      String
+  reminderKey String
+  scheduledAt DateTime
+  sentAt      DateTime?
+  status      NotificationDeliveryStatus @default(PENDING)
+  error       String?
+
+  timetable TimetableEntry @relation(fields: [timetableId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([reminderKey])
+  @@index([scheduledAt, status])
+  @@index([userId, status])
+}
