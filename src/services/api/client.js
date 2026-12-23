@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_KEY = '@gyansetu_api_base_url';
+const BASE_KEY = 'https://gyansetu-qhne.onrender.com';
 const SESSION_KEY = '@gyansetu_backend_session_v1';
 const SESSION_FALLBACK_KEY = '@gyansetu_backend_session_fallback_v1';
 const AUTH_ENDPOINTS_WITHOUT_REFRESH = new Set([
@@ -36,7 +36,7 @@ export async function setApiBaseUrl(url) {
 
 export async function getSession() {
   const Keychain = require('react-native-keychain');
-  const credentials = await Keychain.getGenericPassword({service: SESSION_KEY});
+  const credentials = await Keychain.getGenericPassword({ service: SESSION_KEY });
   if (credentials) {
     await AsyncStorage.removeItem(SESSION_FALLBACK_KEY);
     try {
@@ -65,7 +65,7 @@ export async function getSession() {
   const stored = await Keychain.setGenericPassword(
     'gyansetu-session',
     JSON.stringify(session),
-    {service: SESSION_KEY},
+    { service: SESSION_KEY },
   );
   if (!stored) throw new Error('Secure session storage is unavailable.');
   await AsyncStorage.removeItem(SESSION_FALLBACK_KEY);
@@ -78,11 +78,11 @@ export async function saveSession(session) {
     const stored = await Keychain.setGenericPassword(
       'gyansetu-session',
       JSON.stringify(session),
-      {service: SESSION_KEY},
+      { service: SESSION_KEY },
     );
     if (!stored) throw new Error('Secure session storage is unavailable.');
   } else {
-    await Keychain.resetGenericPassword({service: SESSION_KEY});
+    await Keychain.resetGenericPassword({ service: SESSION_KEY });
   }
   await AsyncStorage.removeItem(SESSION_FALLBACK_KEY);
 }
@@ -112,7 +112,7 @@ async function readResponse(response) {
 }
 
 function requestHeaders(options, accessToken) {
-  const headers = {...(options.headers || {})};
+  const headers = { ...(options.headers || {}) };
   if (!isFormData(options.body)) headers['Content-Type'] = 'application/json';
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   else delete headers.Authorization;
@@ -157,8 +157,8 @@ async function refreshSession(session) {
     const baseUrl = await getApiBaseUrl();
     const response = await fetch(`${baseUrl}/api/auth/refresh`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({refreshToken: session.refreshToken}),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: session.refreshToken }),
     });
 
     let data;
@@ -179,12 +179,12 @@ async function refreshSession(session) {
       throw new Error('The active account changed while its session was refreshing.');
     }
 
-    const nextSession = {...data.tokens, user: data.user};
+    const nextSession = { ...data.tokens, user: data.user };
     await saveSession(nextSession);
     return nextSession;
   })();
 
-  refreshInFlight = {refreshToken: session.refreshToken, promise};
+  refreshInFlight = { refreshToken: session.refreshToken, promise };
   try {
     return await promise;
   } finally {
@@ -222,4 +222,4 @@ export async function apiRequest(path, options = {}) {
   return readResponse(response);
 }
 
-export {SESSION_KEY};
+export { SESSION_KEY };
