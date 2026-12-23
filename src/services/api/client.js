@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_KEY = 'https://gyansetu-qhne.onrender.com';
+const BASE_KEY = '@gyansetu_api_base_url';
 const SESSION_KEY = '@gyansetu_backend_session_v1';
 const SESSION_FALLBACK_KEY = '@gyansetu_backend_session_fallback_v1';
 const AUTH_ENDPOINTS_WITHOUT_REFRESH = new Set([
@@ -15,7 +15,7 @@ const AUTH_ENDPOINTS_WITHOUT_REFRESH = new Set([
 let refreshInFlight = null;
 const sessionExpiredListeners = new Set();
 
-export const DEFAULT_API_BASE_URL = 'http://10.0.2.2:5000';
+export const DEFAULT_API_BASE_URL = 'https://gyansetu-qhne.onrender.com';
 
 export function onSessionExpired(listener) {
   sessionExpiredListeners.add(listener);
