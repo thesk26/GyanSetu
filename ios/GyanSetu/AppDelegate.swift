@@ -1,7 +1,15 @@
+import Expo
+import React
+import ReactAppDependencyProvider
 import UIKit
 
 @main
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
+  var window: UIWindow?
+  var reactNativeDelegate: ExpoReactNativeFactoryDelegate?
+  var reactNativeFactory: RCTReactNativeFactory?
+  var reactNativeFactoryModuleName: String { "GyanSetu" }
+
   private var captureProtectionView: UIView?
 
   private func setCaptureProtectionVisible(_ visible: Bool) {
@@ -25,10 +33,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
   }
 
-  func application(
+  override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    let delegate = ReactNativeDelegate()
+    let factory = ExpoReactNativeFactory(delegate: delegate)
+    delegate.dependencyProvider = RCTAppDependencyProvider()
+
+    reactNativeDelegate = delegate
+    reactNativeFactory = factory
+
     NotificationCenter.default.addObserver(
       forName: UIScreen.capturedDidChangeNotification,
       object: nil,
@@ -46,6 +61,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         self?.setCaptureProtectionVisible(false)
       }
     }
-    true
+
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+}
+
+class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {
+  override func sourceURL(for bridge: RCTBridge) -> URL? {
+    bridge.bundleURL ?? bundleURL()
+  }
+
+  override func bundleURL() -> URL? {
+    #if DEBUG
+    RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: ".expo/.virtual-metro-entry")
+    #else
+    Bundle.main.url(forResource: "main", withExtension: "jsbundle")
+    #endif
   }
 }

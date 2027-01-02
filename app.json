@@ -1,4 +1,9 @@
 {
   "name": "GyanSetu",
-  "displayName": "GyanSetu"
+  "displayName": "GyanSetu",
+  "extra": {
+    "eas": {
+      "projectId": "16323b2a-4eca-433b-9bd2-c00790458474"
+    }
+  }
 }
