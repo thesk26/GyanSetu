@@ -10,6 +10,7 @@ import {
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
+  signInWithPhoneNumber,
 } from '@react-native-firebase/auth';
 
 export async function signInWithEmailPassword(email, password) {
@@ -35,6 +36,11 @@ export async function registerWithEmailPassword(email, password) {
 
 export async function sendPasswordReset(email) {
   await sendPasswordResetEmail(getAuth(), email);
+}
+
+export async function sendPhoneOtp(phoneNumber) {
+  if (!phoneNumber) throw new Error('Enter a phone number first.');
+  return signInWithPhoneNumber(getAuth(), phoneNumber);
 }
 
 export async function getFirebaseIdToken(forceRefresh = false) {

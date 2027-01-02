@@ -90,3 +90,9 @@ export const updatePassword = async (currentPassword, newPassword) => {
   }
   return data;
 };
+
+export const changePhoneNumber = idToken =>
+  apiRequest('/api/auth/me/change-phone', {
+    method: 'POST',
+    body: JSON.stringify({idToken}),
+  });

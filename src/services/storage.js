@@ -30,11 +30,9 @@ function persistBackendSession(data) {
     throw new Error('The authentication service returned an incomplete session.');
   }
   return saveSession({...data.tokens, user: data.user}).then(async () => {
-    try {
-      await require('./firebaseMessaging').registerDeviceToken();
-    } catch (error) {
-      console.warn('Unable to register this device for notifications:', error.message);
-    }
+    require('./firebaseMessaging').registerDeviceToken().catch(error =>
+      console.warn('Unable to register this device for notifications:', error.message),
+    );
     return data.user;
   });
 }
@@ -48,11 +46,9 @@ export const loginUser = async (identifier, password) => {
   try {
     const data = await authApi.login(identifier, password);
     const user = await persistBackendSession(data);
-    try {
-      await loadFirebaseAuth().signOutFirebase();
-    } catch (error) {
-      console.warn('Unable to clear the legacy Firebase session:', error.message);
-    }
+    loadFirebaseAuth().signOutFirebase().catch(error =>
+      console.warn('Unable to clear the legacy Firebase session:', error.message),
+    );
     return user;
   } catch (backendError) {
     if (
@@ -169,3 +165,14 @@ export const logoutSession = async () => {
 
 export const changePassword = (currentPassword, newPassword) =>
   authApi.updatePassword(currentPassword, newPassword);
+
+export const changePhoneNumber = async idToken => {
+  const data = await authApi.changePhoneNumber(idToken);
+  if (data?.user) {
+    const current = await readSession();
+    if (current?.accessToken && current?.refreshToken) {
+      await saveSession({...current, user: data.user});
+    }
+  }
+  return data;
+};

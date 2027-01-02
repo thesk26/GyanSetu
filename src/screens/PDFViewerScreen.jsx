@@ -12,6 +12,7 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import Pdf from 'react-native-pdf';
 import colors from '../theme/colors';
 import {getApiBaseUrl, getSession} from '../services/api/client';
+import {downloadPdf, getOfflinePdf} from '../services/offlineContent';
 
 const isValidPdfUrl = url =>
   typeof url === 'string' &&
@@ -28,6 +29,9 @@ export default function PDFViewerScreen({navigation, route}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pdfSource, setPdfSource] = useState(null);
+  const [offlineEntry, setOfflineEntry] = useState(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState(0);
   const retryKey = useRef(0);
 
   useEffect(() => {
@@ -45,6 +49,16 @@ export default function PDFViewerScreen({navigation, route}) {
   useEffect(() => {
     let active = true;
     const resolveSource = async () => {
+      if (firstFileId) {
+        try {
+          const local = await getOfflinePdf(firstFileId);
+          if (active && local?.path) {
+            setOfflineEntry(local);
+            setPdfSource({uri: `file://${local.path}`, cache: false});
+            return;
+          }
+        } catch {}
+      }
       if (isValidPdfUrl(directUrl)) {
         if (active) setPdfSource({uri: directUrl, cache: true});
         return;
@@ -86,6 +100,27 @@ export default function PDFViewerScreen({navigation, route}) {
     setError('');
     setLoading(true);
     retryKey.current += 1;
+  };
+
+  const saveOffline = async () => {
+    if (!firstFileId || !pdfSource?.uri) return;
+    try {
+      setDownloading(true);
+      setDownloadProgress(0);
+      const entry = await downloadPdf({
+        fileId: firstFileId,
+        url: pdfSource.uri,
+        title: pdfTitle,
+        headers: pdfSource.headers,
+        onProgress: setDownloadProgress,
+      });
+      setOfflineEntry(entry);
+      setDownloadProgress(100);
+    } catch (downloadError) {
+      setError(downloadError.message || 'Unable to download this PDF.');
+    } finally {
+      setDownloading(false);
+    }
   };
 
 
@@ -163,9 +198,20 @@ export default function PDFViewerScreen({navigation, route}) {
         </View>
 
         <View style={styles.bottomSection}>
-          <View style={styles.downloadButton}>
-            <Text style={styles.downloadText}>Protected in-app viewing only</Text>
-          </View>
+          {offlineEntry ? (
+            <View style={styles.downloadButton}>
+              <Text style={styles.downloadText}>Available offline</Text>
+            </View>
+          ) : (
+            <Pressable
+              style={[styles.downloadButton, downloading && styles.downloadButtonDisabled]}
+              disabled={downloading || !firstFileId}
+              onPress={saveOffline}>
+              <Text style={styles.downloadText}>
+                {downloading ? `Downloading ${downloadProgress}%` : 'Download for offline'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </SafeAreaView>
@@ -352,6 +398,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   downloadDisabled: {
+    opacity: 0.65,
+  },
+  downloadButtonDisabled: {
     opacity: 0.65,
   },
   downloadIcon: {

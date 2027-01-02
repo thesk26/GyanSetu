@@ -32,7 +32,7 @@ const modules = [
   ['users', 'Students & admins'],
 ];
 
-function Login() {
+function Login({onLogin}) {
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -48,7 +48,9 @@ function Login() {
       if (!password) throw new Error('Enter your password.');
       const data = await api.adminLogin(identifier.trim(), password);
       if (!['SUPER_ADMIN', 'COLLEGE_ADMIN'].includes(data.user.role)) throw new Error('Administrator access is required.');
-      saveSession({...data.tokens, user: data.user});
+      const nextSession = {...data.tokens, user: data.user};
+      saveSession(nextSession);
+      onLogin(nextSession);
       getBrowserMessaging().then(async browser => {
         if (browser?.token) await api.registerDeviceToken(browser.token, 'WEB');
       }).catch(() => {});
@@ -600,9 +602,14 @@ function AuditLogs() {
 
 export default function App() {
   const [session,setSession]=useState(getSession());
-  useEffect(()=>{if(!session)return;api.me().catch(e=>{if(e.status===401){saveSession(null);setSession(null);}});},[]);
+  useEffect(()=>{if(!session)return;api.me().catch(e=>{if(e.status===401){saveSession(null);setSession(null);}});},[session]);
+  useEffect(() => {
+    const syncSession = () => setSession(getSession());
+    window.addEventListener('storage', syncSession);
+    return () => window.removeEventListener('storage', syncSession);
+  }, []);
   const logout=async()=>{const s=getSession();try{if(s?.refreshToken)await api.logout(s.refreshToken);}catch{}try{const browser=await getBrowserMessaging();if(browser?.token)await api.unregisterDeviceToken(browser.token);}catch{}try{await adminFirebaseSignOut();}catch{}saveSession(null);setSession(null);};
-  if(!session) return <Routes><Route path="*" element={<Login/>}/></Routes>;
+  if(!session) return <Routes><Route path="*" element={<Login onLogin={setSession}/>}/></Routes>;
   return <Layout session={session} onLogout={logout}><Routes>
     <Route path="/" element={<Dashboard session={session}/>}/>
     {Object.keys(schemas).map(resource=><Route key={resource} path={`/${resource}`} element={<ResourceScreen resource={resource}/>}/>)}

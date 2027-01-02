@@ -1,4 +1,5 @@
 import React, {useEffect} from 'react';
+import {Alert} from 'react-native';
 import AppNavigator, {navigationRef} from './src/navigation/AppNavigator';
 import {onSessionExpired} from './src/services/api/client';
 import {
@@ -36,7 +37,16 @@ export default function App() {
     })();
 
     try {
-      unsubscribeForeground = onForegroundNotification(() => {});
+      unsubscribeForeground = onForegroundNotification(message => {
+        const title = message.notification?.title || 'GyanSetu update';
+        const body = message.notification?.body || 'You have a new notification.';
+        Alert.alert(title, body, [
+          {text: 'Dismiss', style: 'cancel'},
+          {text: 'View', onPress: () => {
+            if (navigationRef.isReady()) navigationRef.navigate('Notifications');
+          }},
+        ]);
+      });
       unsubscribeOpened = onNotificationOpenedApp(() => {
         if (navigationRef.isReady()) navigationRef.navigate('Notifications');
       });

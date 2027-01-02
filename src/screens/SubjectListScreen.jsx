@@ -1,5 +1,6 @@
 
 import React, {useCallback, useEffect, useState} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   View,
@@ -19,9 +20,12 @@ import {
   getSemesterNumber,
   getMySubjects,
 } from '../services/academicData';
+import {getAcademicOptions} from '../services/api/authApi';
 import AppHeader from '../components/common/AppHeader';
 
 const EMPTY_PROFILE = {};
+const selectedSemesterKey = userId =>
+  `@gyansetu_selected_study_semester:${encodeURIComponent(userId || 'anonymous')}`;
 
 export default function SubjectListScreen({navigation, route}) {
   const profile = route?.params?.profile || EMPTY_PROFILE;
@@ -32,6 +36,28 @@ export default function SubjectListScreen({navigation, route}) {
   const [subjects,setSubjects]=useState([]);
   const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState('');
+  const [semesterOptions,setSemesterOptions]=useState([]);
+  const [selectedSemesterId,setSelectedSemesterId]=useState(profile.semesterId || '');
+
+  const loadAcademicOptions = useCallback(async () => {
+    try {
+      const options = await getAcademicOptions();
+      const matchingPattern = (options?.academicPatterns || []).find(
+        item => item.id === profile.academicPatternId || item.academicYear === profile.academicYear,
+      );
+      const semesters = matchingPattern?.semesters || [];
+      setSemesterOptions(semesters);
+
+      const saved = await AsyncStorage.getItem(selectedSemesterKey(backendUserId));
+      if (saved && semesters.some(item => item.id === saved)) {
+        setSelectedSemesterId(saved);
+      } else {
+        setSelectedSemesterId(profile.semesterId || '');
+      }
+    } catch (error) {
+      setSemesterOptions(profile.semesterId ? [{id: profile.semesterId, semesterNumber: getSemesterNumber(profile.semester)}] : []);
+    }
+  }, [backendUserId, profile.academicPatternId, profile.academicYear, profile.semesterId, profile.semester]);
 
   const loadSubjects = useCallback(async () => {
     setLoading(true);
@@ -39,7 +65,7 @@ export default function SubjectListScreen({navigation, route}) {
     setSubjects([]);
     try {
       if (!backendUserId) throw new Error('Your authenticated student profile is unavailable.');
-      const rows = await getMySubjects();
+      const rows = await getMySubjects(selectedSemesterId);
       setSubjects(rows.map(row => ({
         ...row,
         offeringId: row.id,
@@ -53,11 +79,20 @@ export default function SubjectListScreen({navigation, route}) {
     } finally {
       setLoading(false);
     }
-  }, [backendUserId]);
+  }, [backendUserId, selectedSemesterId]);
 
   useEffect(() => {
     loadSubjects();
   }, [loadSubjects]);
+
+  useEffect(() => {
+    loadAcademicOptions();
+  }, [loadAcademicOptions]);
+
+  const changeStudySemester = async semesterId => {
+    setSelectedSemesterId(semesterId);
+    await AsyncStorage.setItem(selectedSemesterKey(backendUserId), semesterId);
+  };
 
   const semesterNumber = getSemesterNumber(profile.semester);
 
@@ -126,6 +161,27 @@ export default function SubjectListScreen({navigation, route}) {
             <Text style={styles.academicDetails}>
               Division: {profile.division}
             </Text>
+          ) : null}
+
+          {semesterOptions.length > 0 ? (
+            <View style={styles.semesterSwitchRow}>
+              <Text style={styles.semesterSwitchLabel}>Study semester</Text>
+              <View style={styles.semesterSwitchButtons}>
+                {semesterOptions.map(option => {
+                  const active = selectedSemesterId === option.id;
+                  return (
+                    <Pressable
+                      key={option.id}
+                      style={[styles.semesterSwitchButton, active && styles.semesterSwitchButtonActive]}
+                      onPress={() => changeStudySemester(option.id)}>
+                      <Text style={[styles.semesterSwitchText, active && styles.semesterSwitchTextActive]}>
+                        Semester {option.semesterNumber}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           ) : null}
         </View>
 
@@ -341,6 +397,42 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.secondary,
     marginTop: 5,
+  },
+
+  semesterSwitchRow: {
+    marginTop: 12,
+  },
+  semesterSwitchLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.secondary,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  semesterSwitchButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  semesterSwitchButton: {
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: colors.white,
+  },
+  semesterSwitchButtonActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  semesterSwitchText: {
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  semesterSwitchTextActive: {
+    color: colors.white,
   },
 
   sectionHeader: {

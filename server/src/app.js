@@ -301,6 +301,53 @@ app.use('/api', authenticate);
       return;
     }
 
+    if (model === 'subjectOffering') {
+      const [subject, branch, semester] = await Promise.all([
+        prisma.subject.findFirst({ where: { id: record.subjectId, isActive: true } }),
+        prisma.branch.findUnique({ where: { id: record.branchId } }),
+        prisma.semester.findUnique({ where: { id: record.semesterId }, include: { academicPattern: true } }),
+      ]);
+      if (!subject || !branch || !semester) {
+        invalid('Choose an existing active subject, branch, and semester.');
+      }
+      if (!record.divisionGroup) record.divisionGroup = 'ALL';
+      return;
+    }
+
+    if (model === 'unit') {
+      if (!Number.isInteger(Number(record.unitNumber)) || Number(record.unitNumber) < 1) {
+        invalid('Unit number must be a positive whole number.');
+      }
+      record.unitNumber = Number(record.unitNumber);
+      const offering = await prisma.subjectOffering.findUnique({
+        where: { id: record.subjectOfferingId },
+        include: { subject: true, branch: true, semester: true },
+      });
+      if (!offering) invalid('Choose an existing subject offering for this unit.');
+      if (!offering.isActive || !offering.subject.isActive) {
+        invalid('The selected subject and subject offering must be active.');
+      }
+      if (ignoreId) {
+        const duplicate = await prisma.unit.findFirst({
+          where: { subjectOfferingId: record.subjectOfferingId, unitNumber: record.unitNumber, id: { not: ignoreId } },
+          select: { id: true },
+        });
+        if (duplicate) invalid('This unit number already exists for the selected subject offering.');
+      } else {
+        const existing = await prisma.unit.findUnique({
+          where: {
+            subjectOfferingId_unitNumber: {
+              subjectOfferingId: record.subjectOfferingId,
+              unitNumber: record.unitNumber,
+            },
+          },
+          select: { id: true },
+        });
+        if (existing) invalid('This unit number already exists for the selected subject offering.');
+      }
+      return;
+    }
+
     if (model === 'collegeAcademicPattern') {
       checkCollegeScope(record.collegeId);
       const [college, pattern] = await Promise.all([
@@ -677,6 +724,25 @@ app.use('/api', authenticate);
       });
       if (!enrollment) return success(res, []);
 
+      const requestedSemesterId = req.query.semesterId ? String(req.query.semesterId) : '';
+      let studySemester = enrollment.semester;
+      if (requestedSemesterId) {
+        const requestedSemester = await prisma.semester.findFirst({
+          where: {
+            id: requestedSemesterId,
+            academicPatternId: enrollment.semester.academicPatternId,
+          },
+          include: { academicPattern: true },
+        });
+        if (!requestedSemester) {
+          return res.status(400).json({
+            success: false,
+            error: {code: 'INVALID_STUDY_SEMESTER', message: 'The selected semester is not valid for your academic pattern.'},
+          });
+        }
+        studySemester = requestedSemester;
+      }
+
       const academicAssignment = await prisma.collegeAcademicPattern.findUnique({
         where: {
           collegeId_academicYear: {
@@ -719,7 +785,7 @@ app.use('/api', authenticate);
       const offerings = await prisma.subjectOffering.findMany({
         where: {
           branchId: enrollment.collegeBranch.branchId,
-          semesterId: enrollment.semesterId,
+          semesterId: studySemester.id,
           isActive: true,
           status: 'PUBLISHED',
           subject: { isActive: true, status: 'PUBLISHED' },
@@ -742,7 +808,7 @@ app.use('/api', authenticate);
         where: {
           id: { in: extraIds },
           branchId: enrollment.collegeBranch.branchId,
-          semesterId: enrollment.semesterId,
+          semesterId: studySemester.id,
           isActive: true,
           status: 'PUBLISHED',
           subject: { isActive: true, status: 'PUBLISHED' },

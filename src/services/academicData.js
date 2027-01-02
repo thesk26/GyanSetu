@@ -4,9 +4,10 @@ export const getSemesterNumber = semester => {
   return match ? Number(match[0]) : null;
 };
 
-export const getMySubjects = async () => {
+export const getMySubjects = async (semesterId = '') => {
   const {apiRequest} = await import('./api/client');
-  const rows = await apiRequest('/api/my-subjects');
+  const query = semesterId ? `?semesterId=${encodeURIComponent(semesterId)}` : '';
+  const rows = await apiRequest(`/api/my-subjects${query}`);
   return Array.isArray(rows) ? rows : [];
 };
 

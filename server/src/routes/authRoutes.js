@@ -82,6 +82,14 @@ router.get('/me', authenticate, async (req, res, next) => {
   }
 });
 
+router.post('/me/change-phone', authenticate, authorize('STUDENT'), async (req, res, next) => {
+  try {
+    success(res, await auth.changePhoneNumber(req.user.id, req.body.idToken));
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/me/academic-options', authenticate, authorize('STUDENT'), async (req, res, next) => {
   try {
     const studentProfile = await prisma.studentProfile.findUnique({

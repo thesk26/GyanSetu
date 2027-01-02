@@ -227,4 +227,54 @@ async function linkFirebaseIdentity(userId, idToken) {
   return { linked: true, user: publicUser(linked) };
 }
 
-module.exports = { register, login, refresh, logout, changePassword, forgotPassword, resetPassword, publicUser, registerWithFirebase, loginWithFirebase, linkFirebaseIdentity };
+async function changePhoneNumber(userId, idToken) {
+  if (!idToken) throw Object.assign(new Error('A verified Firebase ID token is required'), {
+    status: 400,
+    code: 'VALIDATION_ERROR',
+  });
+  const decoded = await firebaseAdmin.verifyIdToken(idToken);
+  if (!decoded.phone_number) throw Object.assign(new Error('The Firebase identity does not contain a verified phone number'), {
+    status: 403,
+    code: 'PHONE_NOT_VERIFIED',
+  });
+
+  const phone = String(decoded.phone_number).trim();
+  if (!/^\+[1-9][0-9]{7,14}$/.test(phone)) {
+    throw Object.assign(new Error('The verified phone number is invalid'), {
+      status: 400,
+      code: 'INVALID_PHONE',
+    });
+  }
+
+  const conflict = await prisma.user.findFirst({
+    where: { mobile: phone, id: { not: userId } },
+    select: { id: true },
+  });
+  if (conflict) {
+    throw Object.assign(new Error('This phone number is already associated with another account'), {
+      status: 409,
+      code: 'PHONE_IN_USE',
+    });
+  }
+
+  return prisma.$transaction(async tx => {
+    const updated = await tx.user.update({
+      where: { id: userId },
+      data: { mobile: phone },
+      include: { studentProfile: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: userId,
+        collegeId: updated.managedCollegeId || updated.studentProfile?.collegeId || null,
+        action: 'UPDATE',
+        entityType: 'PhoneNumber',
+        entityId: userId,
+        metadata: { phoneChanged: true, firebaseUid: decoded.uid },
+      },
+    });
+    return { changed: true, user: publicUser(updated) };
+  });
+}
+
+module.exports = { register, login, refresh, logout, changePassword, forgotPassword, resetPassword, publicUser, registerWithFirebase, loginWithFirebase, linkFirebaseIdentity, changePhoneNumber };

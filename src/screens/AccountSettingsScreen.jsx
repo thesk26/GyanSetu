@@ -1,9 +1,10 @@
 import React, {useEffect, useState} from 'react';
-import {Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
+import {Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View} from 'react-native';
 import AppHeader from '../components/common/AppHeader';
 import colors from '../theme/colors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {getCurrentUser, getProfile, logoutSession} from '../services/storage';
+import {changePhoneNumber, getCurrentUser, getProfile, logoutSession} from '../services/storage';
+import {getFirebaseIdToken, sendPhoneOtp} from '../services/firebaseAuth';
 
 const NOTIFICATION_KEY = '@gyansetu_notification_preferences';
 
@@ -38,6 +39,11 @@ const settingsStyles = StyleSheet.create({
 export default function AccountSettingsScreen({navigation}) {
   const [account, setAccount] = useState(null);
   const [notifications, setNotifications] = useState(true);
+  const [phoneModal, setPhoneModal] = useState(false);
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
+  const [phoneLoading, setPhoneLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -62,6 +68,47 @@ export default function AccountSettingsScreen({navigation}) {
   const toggleNotifications = async value => {
     setNotifications(value);
     await AsyncStorage.setItem(NOTIFICATION_KEY, JSON.stringify(value));
+  };
+
+  const sendOtp = async () => {
+    const normalized = phone.trim();
+    if (!/^\+[1-9][0-9]{7,14}$/.test(normalized)) {
+      Alert.alert('Invalid Phone', 'Enter a valid phone number with country code, for example +919876543210.');
+      return;
+    }
+    try {
+      setPhoneLoading(true);
+      setConfirmation(await sendPhoneOtp(normalized));
+      setOtp('');
+    } catch (error) {
+      Alert.alert('OTP Not Sent', error.message || 'Unable to send the verification code.');
+    } finally {
+      setPhoneLoading(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    if (!confirmation || !otp.trim()) {
+      Alert.alert('Verification Required', 'Enter the OTP sent to your phone.');
+      return;
+    }
+    try {
+      setPhoneLoading(true);
+      await confirmation.confirm(otp.trim());
+      const idToken = await getFirebaseIdToken(true);
+      await changePhoneNumber(idToken);
+      setPhoneModal(false);
+      setConfirmation(null);
+      setPhone('');
+      setOtp('');
+      const refreshed = await getProfile(account?.backendUserId || account?.id);
+      if (refreshed) setAccount(refreshed);
+      Alert.alert('Phone Updated', 'Your verified phone number is now associated with this account.');
+    } catch (error) {
+      Alert.alert('Verification Failed', error.message || 'The OTP could not be verified.');
+    } finally {
+      setPhoneLoading(false);
+    }
   };
 
   const logout = () => {
@@ -101,6 +148,7 @@ export default function AccountSettingsScreen({navigation}) {
         <Text style={styles.sectionTitle}>Security & Preferences</Text>
         <View style={styles.card}>
           <SettingsRow title="Change Password" subtitle="Update your backend account password" onPress={() => navigation.navigate('ChangePassword')} />
+          <SettingsRow title="Change Phone Number" subtitle="Verify a new number with Firebase OTP" onPress={() => setPhoneModal(true)} />
           <SettingsRow
             title="Notifications"
             subtitle="Preferences are stored on this device"
@@ -120,6 +168,59 @@ export default function AccountSettingsScreen({navigation}) {
           <Text style={styles.logoutText}>Logout</Text>
         </Pressable>
       </ScrollView>
+      <Modal
+        visible={phoneModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhoneModal(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Change Phone Number</Text>
+            <Text style={styles.modalSubtitle}>
+              {confirmation ? 'Enter the OTP sent by Firebase.' : 'Use the full international format.'}
+            </Text>
+            {!confirmation ? (
+              <TextInput
+                style={styles.phoneInput}
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="+919876543210"
+                keyboardType="phone-pad"
+                editable={!phoneLoading}
+                autoComplete="tel"
+              />
+            ) : (
+              <TextInput
+                style={styles.phoneInput}
+                value={otp}
+                onChangeText={setOtp}
+                placeholder="6-digit OTP"
+                keyboardType="number-pad"
+                editable={!phoneLoading}
+              />
+            )}
+            <View style={styles.modalActions}>
+              <Pressable
+                style={styles.modalCancel}
+                onPress={() => {
+                  setPhoneModal(false);
+                  setConfirmation(null);
+                  setOtp('');
+                }}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalConfirm, phoneLoading && styles.modalDisabled]}
+                disabled={phoneLoading}
+                onPress={confirmation ? verifyOtp : sendOtp}>
+                <Text style={styles.modalConfirmText}>
+                  {phoneLoading ? 'Please wait...' : confirmation ? 'Verify' : 'Send OTP'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -133,4 +234,15 @@ const styles = StyleSheet.create({
   accountDetail: {fontSize: 12, color: colors.secondary, marginTop: 5, marginBottom: 4},
   logoutButton: {height: 52, borderRadius: 14, borderWidth: 1, borderColor: '#FECACA', backgroundColor: '#FEF2F2', alignItems: 'center', justifyContent: 'center', marginTop: 24},
   logoutText: {fontSize: 15, fontWeight: '800', color: colors.error},
+  modalBackdrop: {flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', paddingHorizontal: 24},
+  modalCard: {backgroundColor: colors.white, borderRadius: 18, padding: 20},
+  modalTitle: {fontSize: 18, fontWeight: '800', color: colors.navy},
+  modalSubtitle: {fontSize: 12, color: colors.secondary, marginTop: 6, marginBottom: 16},
+  phoneInput: {height: 52, borderRadius: 12, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, color: colors.navy},
+  modalActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 18},
+  modalCancel: {height: 44, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center'},
+  modalCancelText: {color: colors.secondary, fontWeight: '700'},
+  modalConfirm: {height: 44, borderRadius: 12, backgroundColor: colors.primary, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center'},
+  modalDisabled: {opacity: 0.6},
+  modalConfirmText: {color: colors.white, fontWeight: '800'},
 });

@@ -39,10 +39,12 @@ export default function SplashScreen({navigation}) {
     ]).start();
   }, [fade, scale]);
 
-  // Session check with minimum 5-second splash duration
+  // Keep the splash visible only for essential initialization, with a brief 2-second
+  // target and a 3-second fallback for slow devices/network storage.
   useEffect(() => {
     let active = true;
-    let minimumDelayTimer;
+    let fallbackTimer;
+    let maxTimer;
 
     const checkSession = async () => {
       try {
@@ -81,11 +83,14 @@ export default function SplashScreen({navigation}) {
           };
         };
 
-        // Run session check and 5-second timer together
-        const minimumSplashDelay = new Promise(resolve => {
-          minimumDelayTimer = setTimeout(resolve, 5000);
+        const targetSplashDelay = new Promise(resolve => {
+          fallbackTimer = setTimeout(resolve, 2000);
         });
-        const [result] = await Promise.all([sessionCheck(), minimumSplashDelay]);
+        const maxSplashDelay = new Promise(resolve => {
+          maxTimer = setTimeout(() => resolve({screen: 'Login'}), 3000);
+        });
+        const resultPromise = Promise.race([sessionCheck(), maxSplashDelay]);
+        const [result] = await Promise.all([resultPromise, targetSplashDelay]);
 
         if (!active) {
           return;
@@ -116,7 +121,8 @@ export default function SplashScreen({navigation}) {
 
     return () => {
       active = false;
-      if (minimumDelayTimer) clearTimeout(minimumDelayTimer);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (maxTimer) clearTimeout(maxTimer);
     };
   }, [navigation]);
 

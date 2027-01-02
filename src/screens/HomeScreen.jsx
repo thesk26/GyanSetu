@@ -7,7 +7,6 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
-  TextInput,
   StatusBar,
   Alert,
   Image,
@@ -89,8 +88,6 @@ function HomeContent({
   onMomentumBegin,
   onMomentumEnd,
 }) {
-  const [search, setSearch] = useState('');
-
   const firstName = profile.fullName
     ? profile.fullName.trim().split(' ')[0]
     : 'Student';
@@ -165,19 +162,6 @@ function HomeContent({
         <Text style={styles.welcomeSubtitle}>
           Your engineering learning journey starts here.
         </Text>
-      </View>
-
-      {/* SEARCH */}
-      <View style={styles.searchBox}>
-        <Text style={styles.searchIcon}>⌕</Text>
-
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search subjects, notes, topics..."
-          placeholderTextColor="#94A3B8"
-          value={search}
-          onChangeText={setSearch}
-        />
       </View>
 
       {/* ACADEMIC PROFILE */}
